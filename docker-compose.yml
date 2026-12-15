@@ -64,3 +64,45 @@ services:
       - "traefik.http.middlewares.mz-strip.stripprefix.prefixes=/api"
       # compress که text/event-stream را فشرده نمی‌کند
       - "traefik.http.middlewares.mz-compress.compress.excludedcontenttypes=text/event-stream"
+
+  # ---------- zone: app-one ----------
+  # یک اپ مستقل (Multi-Zones) که پشتِ دروازه روی PathPrefix(/app-one) می‌نشیند.
+  # وابسته به mock-backend نیست؛ هر اپ تنها با خروجی standalone اش اجرا می‌شود.
+  app-one:
+    build:
+      # کنتکست = ریشه‌ی mz-lab، تا shared (وابستههای file:) در build دیده شود
+      context: ..
+      dockerfile: app-one/Dockerfile
+    container_name: mz-app-one
+    networks:
+      - edge
+    # رادارِ پورت publish نداریم — فقط از داخل شبکه از طریق Traefik دیده می‌شود
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.app-one.rule=Host(`localhost`) && PathPrefix(`/app-one`)"
+      - "traefik.http.routers.app-one.entrypoints=web"
+      - "traefik.http.routers.app-one.priority=20"
+      # هیچ stripping نه — خودِ Next.js basePath=/app-one دارد
+      - "traefik.http.services.app-one.loadbalancer.server.port=3000"
+    depends_on:
+      - mock-api
+
+  # ---------- zone: app-two ----------
+  # محصول ۲ — همان الگو، فقط نامِ سرویس/مسیر/کنتینر فرق دارد.
+  # مستقل از app-one؛ بهروزرسانیِ یکی به دیگری بیاثر است.
+  app-two:
+    build:
+      # کنتکست = ریشه‌ی mz-lab، تا shared (وابستههای file:) در build دیده شود
+      context: ..
+      dockerfile: app-two/Dockerfile
+    container_name: mz-app-two
+    networks:
+      - edge
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.app-two.rule=Host(`localhost`) && PathPrefix(`/app-two`)"
+      - "traefik.http.routers.app-two.entrypoints=web"
+      - "traefik.http.routers.app-two.priority=20"
+      - "traefik.http.services.app-two.loadbalancer.server.port=3000"
+    depends_on:
+      - mock-api
