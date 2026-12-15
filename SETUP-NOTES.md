@@ -1,0 +1,51 @@
+# SETUP-NOTES — مِسترِ لِوِل mz-lab (فاز platform)
+
+## چه ساختیم (تا حالا)
+- [x] مرحله ۱: چهار ریپوی کاملاً جدا (platform, shared, app-one, app-two) با `git init -b main`.
+- [x] مرحله ۲: `docker-compose.yml` (Traefik + mock-api) + mock-api + صفحه auth،
+      همه با docker compose بالا آمد و با curl تست شد.
+
+### mock-api (فعلاً داخل platform)
+- `POST /v1/auth/login` — سشن بساز و `Set-Cookie: sessionId` (HttpOnly) بده
+- `GET /v1/me` — با ۴۰۱ اگر سشن نباشد
+- `GET /v1/notebooks`, `POST /v1/notebooks` — CRUD ساده، در حافظه
+- `GET /v1/chat/stream` — SSE: هر ۳۰۰ms رویداد؛ بافرِ ترافیک خاموش
+- `POST /v1/_debug/revoke` — سشنِ فعلی را باطل کند (برای تست ۴۰۱)
+
+## چطور اجرا می‌شود
+```bash
+cd platform
+docker compose up -d --build
+# تست‌ها — دروازه روی localhost است:
+curl -4 http://localhost/api/v1/me                 # → 401 (بدون سشن)
+curl -4 -c /tmp/mz.jar -H 'Content-Type: application/json' \
+     -d '{"username":"ali","password":"pass"}' \
+     http://localhost/api/v1/auth/login            # → {"ok":true,"user":...} + کوکی
+curl -4 -b /tmp/mz.jar http://localhost/api/v1/me   # → {"username":"ali"}
+curl -4 -b /tmp/mz.jar http://localhost/api/v1/notebooks  # → لیست یادداشت‌ها
+curl -4 -b /tmp/mz.jar http://localhost/api/v1/chat/stream # → SSE، هر ۳۰۰ms یکی
+curl -4 -sN -b /tmp/mz.jar http://localhost/api/v1/_debug/revoke # → ok + سشن باطل
+curl -4 -b /tmp/mz.jar http://localhost/api/v1/me   # → 401 (بعد از revoke)
+```
+- داشبورد ترافیک: `http://localhost:8080` (فقط روی 127.0.0.1)
+- نکته: پورت mock-api مستقیم publish نشده؛ فقط از داخل شبکه `edge` از طریق ترافیک دیده می‌شود.
+
+## چه چیزی به GitHub وابسته است و در GitLab چه معادلی دارد
+- همه‌چیز که اینجا داریم (compose، mock، auth) روی گیت تمیز است؛
+  CI/CD و publish هرکدام بعداً روی GitHub Actions می‌شود و در GitLab با
+  `.gitlab-ci.yml` تعویض می‌شود. (فایل CI در هر ریپو، همان‌طور که در نقشه آمد)
+
+## خطاهایی که دیدیم و راه‌حل
+- **ترافیک با دیمنِ Docker Desktop جدید (Engine 29) کار نمی‌کرد؛ روتِر mock هرگز ساخته نمی‌شد.**
+  - علامت: همه‌ی درخواست‌ها از دروازه «404 page not found»، داشبورد فقط `api/dashboard`،
+    و لاگ ترافیک:
+    `Failed to retrieve information of the docker client and server host error="Error response from daemon: "` (پیام خالی) — حلقه‌ی بی‌پایان.
+  - ریشه: ترافیک v3.3 پیش‌فرض به docker API **نسخه‌ی 1.24** وصل می‌شود؛ این دیمن فقط ≥1.40 را می‌پذیرد و یک `400` با بدنه‌ی نسخه‌های خالی برمی‌گرداند که ترافیک آن را به همان «پیام خالی» ترجمه می‌کند.
+  - اثبات با بایت خام (مقایسه‌ی مستقیم روی socket): `GET /v1.24/version` → 400، `GET /v1.40/version` → 200.
+  - راه‌حل: ارتقای ترافیک به **v3.7** که docker-client جدیدتر با مذاکره‌ی خودکار نسخه دارد.
+    (فلگ `apiVersion`/`useAPIVersion` از v2 حذف شده؛ `DOCKER_API_VERSION` هم در کلاینت گو پرنج نمی‌شود.)
+- **بعد از رفعِ بالا، باز `Cannot POST /api/v1/auth/login` از express گرفته می‌شد:**
+  - یعنی روت‌ها به‌درستی به mock-api رسیده بودند ولی باید prefix `/api` قبل از
+    mock حذف شود (mock با `/v1/...` سرویس‌دهی می‌کند).
+  - راه‌حل: middleware `mz-strip` (stripprefix با prefix=/api) به routerهای mock
+    اضافه شد؛ از آن‌جا گردش کامل ۴۰۱/۲۰۰/revoke و SSE یکی‌یکی درست کار می‌کند.
