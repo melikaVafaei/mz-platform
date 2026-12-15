@@ -4,6 +4,13 @@
 - [x] مرحله ۱: چهار ریپوی کاملاً جدا (platform, shared, app-one, app-two) با `git init -b main`.
 - [x] مرحله ۲: `docker-compose.yml` (Traefik + mock-api) + mock-api + صفحه auth،
       همه با docker compose بالا آمد و با curl تست شد.
+- [x] مرحله ۳ (قسمت ۱): ریپوی `shared` — دو پکیج:
+      `@mz/core` (کلاینت API + گارد مرکزی ۴۰۱ + آدرس از env) و
+      `@mz/ui-shared` (AppFrame با سایدبار اختیاری + UserMenu).
+      با `npm workspaces` در کنار هم، بدون انتشار؛ مصرفش با یک fixture واقعیِ
+      Next 15 (transpilePackages) تست شد و در HTML رندر شد.
+      ⚠ پوشهی `shared/.tmp` یک پوشهی تست موقت است — خارج از git، باید دستی حذف شود:
+      `Remove-Item -Recurse -Force "C:\Users\admin\Desktop\mz-lab\.tmp"`
 
 ### mock-api (فعلاً داخل platform)
 - `POST /v1/auth/login` — سشن بساز و `Set-Cookie: sessionId` (HttpOnly) بده
@@ -13,6 +20,9 @@
 - `POST /v1/_debug/revoke` — سشنِ فعلی را باطل کند (برای تست ۴۰۱)
 
 ## چطور اجرا می‌شود
+> دو بخش: (الف) سرویس‌ها با docker compose، (ب) پکیج‌های shared با npm.
+
+### (الف) دروازه (از ریپوی platform)
 ```bash
 cd platform
 docker compose up -d --build
@@ -29,6 +39,15 @@ curl -4 -b /tmp/mz.jar http://localhost/api/v1/me   # → 401 (بعد از revok
 ```
 - داشبورد ترافیک: `http://localhost:8080` (فقط روی 127.0.0.1)
 - نکته: پورت mock-api مستقیم publish نشده؛ فقط از داخل شبکه `edge` از طریق ترافیک دیده می‌شود.
+
+### (ب) پکیج‌های shared (از ریپوی shared)
+```bash
+cd shared
+npm install                 # node_modules + لینک@mz/core و @mz/ui-shared + react به‌عنوان peer
+node --input-type=module -e "import('@mz/core').then(m=>console.log('core ok:', typeof m.createServiceClient==='function'))"
+```
+- مفهوم: هر اپ در ریپوی خودش، ازshared با `transpilePackages` در next.config مصرف می‌کند
+  (در گام ۴ و ۵ می‌بینیم). اینجا هنوز چیزی منتشر نمی‌شود.
 
 ## چه چیزی به GitHub وابسته است و در GitLab چه معادلی دارد
 - همه‌چیز که اینجا داریم (compose، mock، auth) روی گیت تمیز است؛
