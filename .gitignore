@@ -1,0 +1,18 @@
+# Node
+node_modules/
+dist/
+*.log
+
+# env (هیچوقت توکن/secret در git)
+.env
+.env.local
+.env.*.local
+
+# Docker
+# (حجم نام‌ها و شبکه‌ها به پروژه/کامل نیست؛ این‌ها را عمداً commit می‌کنیم)
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
