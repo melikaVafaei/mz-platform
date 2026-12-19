@@ -1,0 +1,2 @@
+{ "name": "mz-gateway", "private": true, "type": "module",
+  "scripts": { "start": "node gateway.js" } }

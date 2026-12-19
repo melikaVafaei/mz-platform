@@ -1,4 +1,4 @@
-// mock-api — سشن در حافظه، گارد ۴۰۱، و SSE
+// mock-api — in-memory sessions, 401 guard, sample data and SSE
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -7,17 +7,14 @@ import { randomBytes } from "node:crypto";
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-/* حافظه‌ی سشن‌ها — مثل جدول session در بعد؛ این‌جا برای دمو در حافظه است */
-const sessions = new Map();
+const sessions = new Map(); // sessions in memory (demo)
 
-/* چون mock-api ← مستقیم پشت Traefik است (همان origin) CORS الزامی نیست،
-   ولی برای تست مستقیم از مرورگر (بدون ترافیک) فعالش می‌گذاریم. */
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 app.use(cookieParser());
 
 /* ---------- auth ---------- */
-// POST /v1/auth/login — سشن بساز و کوکی HttpOnly بده
+// POST /v1/auth/login — create session and set HttpOnly cookie
 app.post("/v1/auth/login", (req, res) => {
   const { username, password } = req.body ?? {};
   if (!username || !password) {
@@ -34,7 +31,14 @@ app.post("/v1/auth/login", (req, res) => {
     .json({ ok: true, user: { username } });
 });
 
-// ابزار تست: سشن فعلی را باطل می‌کند تا ببینی بعد از آن ۴۰۱ برمی‌گردد
+// central logout: clears the cookie for all of localhost (Path=/);
+// every app only calls this — it has no auth code of its own.
+app.post("/v1/auth/logout", (_req, res) => {
+  res.clearCookie("sessionId", { path: "/" });
+  res.json({ ok: true });
+});
+
+// for testing 401: invalidate the current session
 app.post("/v1/_debug/revoke", (req, res) => {
   const sid = req.cookies?.sessionId;
   if (!sid || !sessions.has(sid)) {
@@ -45,7 +49,7 @@ app.post("/v1/_debug/revoke", (req, res) => {
   return res.json({ ok: true, revoked: sid.slice(0, 6) });
 });
 
-/* ---------- middleware گارد ۴۰۱ ---------- */
+/* ---------- 401 guard middleware ---------- */
 function requireAuth(req, res, next) {
   const sid = req.cookies?.sessionId;
   if (!sid || !sessions.has(sid)) {
@@ -80,12 +84,8 @@ app.post("/v1/notebooks", requireAuth, (req, res) => {
   res.status(201).json({ notebook: nb });
 });
 
-/* ---------- SSE /v1/chat/stream ----------
-   بافر را با هدرها کنترل می‌کنیم (نه با میان‌افزار Traefik):
-   - Content-Type: text/event-stream + Cache-Control: no-store
-   - flushHeaders() بلافاصله هدرها را می‌فرستد تا رویدادها یکی‌یکی برسند
-   - X-Accel-Buffering: no → پروکسی‌های بالادستی (مثل Traefik/Nginx) استریم را بافر نکنند
-   - در Traefik هیچ middleware بافرگذاری نذاشتیم و compress روی text/event-stream خاموش است */
+/* SSE /v1/chat/stream — headers chosen so that no proxy (Nginx/Traefik)
+   buffers the stream; events arrive one by one */
 app.get("/v1/chat/stream", requireAuth, (req, res) => {
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-store");
@@ -97,7 +97,7 @@ app.get("/v1/chat/stream", requireAuth, (req, res) => {
   const send = (i) => {
     res.write(`data: ${JSON.stringify({ i, t: new Date().toISOString(), msg: "tick" })}\n\n`);
   };
-  send(0); // اولین رویداد فوری
+  send(0); // first event immediately
 
   const interval = setInterval(() => {
     count += 1;
@@ -109,7 +109,7 @@ app.get("/v1/chat/stream", requireAuth, (req, res) => {
     }
   }, 300);
 
-  // اگر کلاینت قطع کرد، تایمر را پاک کن
+  // clear the timer if the client disconnects
   req.on("close", () => clearInterval(interval));
 });
 

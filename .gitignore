@@ -3,6 +3,9 @@ node_modules/
 dist/
 *.log
 
+# Next.js build output
+.next/
+
 # env (هیچوقت توکن/secret در git)
 .env
 .env.local

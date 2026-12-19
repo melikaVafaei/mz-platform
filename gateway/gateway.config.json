@@ -1,0 +1,15 @@
+{
+  "port": 8000,
+  "host": "127.0.0.1",
+  "home": "/app-one/",
+  "routes": [
+    { "prefix": "/api",             "target": "http://127.0.0.1:3300", "strip": true },
+    { "prefix": "/login",            "target": "http://127.0.0.1:3103", "path": "/" },
+    { "prefix": "/object-manager",  "target": "http://127.0.0.1:3900" },
+    { "prefix": "/task-manager",    "target": "http://127.0.0.1:3900" },
+    { "prefix": "/messenger",       "target": "http://127.0.0.1:3900" },
+    { "prefix": "/billing",         "target": "http://127.0.0.1:3900" },
+    { "prefix": "/app-one",         "target": "http://127.0.0.1:3101" },
+    { "prefix": "/app-two",         "target": "http://127.0.0.1:3102" }
+  ]
+}
