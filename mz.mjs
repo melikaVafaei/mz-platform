@@ -23,9 +23,12 @@ const services = {
   mock:      { cwd: "platform/mock-api",     start: "node server.js", env: { PORT: process.env.MOCK_PORT || "3300" } },
   services:  { cwd: "platform/mock-services", start: "node server.js", env: { PORT: process.env.SERVICES_PORT || "3900" } },
   gateway:   { cwd: "platform/gateway",      start: "node gateway.js" },
-  "auth-zone": { cwd: "platform/auth-zone",  build: "npm run build", start: "npx next start -p 3103" },
-  "app-one": { cwd: "app-one", build: "npm run build", start: "npx next start -p 3101" },
-  "app-two": { cwd: "app-two", build: "npm run build", start: "npx next start -p 3102" },
+  // The standalone server (node .next/standalone/server.js) is a "headless" Next.js runtime:
+  // it does NOT load .env.* files by itself, so runtime env vars must reach it via the process.
+  // NEXT_PUBLIC_* (browser) is inlined at build time; SERVICE_URL (server-side) is injected here.
+  "auth-zone": { cwd: "platform/auth-zone",  build: "npm run build", start: "node .next/standalone/server.js", env: { PORT: "3103", HOSTNAME: "0.0.0.0", SERVICE_URL: process.env.SERVICE_URL || "http://localhost:8000/api/v1" } },
+  "app-one":   { cwd: "app-one",   build: "npm run build", start: "node .next/standalone/server.js", env: { PORT: "3101", HOSTNAME: "0.0.0.0", SERVICE_URL: process.env.SERVICE_URL || "http://localhost:8000/api/v1" } },
+  "app-two":   { cwd: "app-two",   build: "npm run build", start: "node .next/standalone/server.js", env: { PORT: "3102", HOSTNAME: "0.0.0.0", SERVICE_URL: process.env.SERVICE_URL || "http://localhost:8000/api/v1" } },
 };
 
 const running = {}; // name → process
