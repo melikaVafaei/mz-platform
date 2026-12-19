@@ -29,15 +29,15 @@
     │               │              │                       │
  /login          /app-one       /app-two               /api/v1/*, /task-manager, ...
     │               │              │                       │
- auth-zone(3103) app-one(3101)  app-two(3102)     mock-api(3300), mock-services(3900)
+ auth-zone(3103) app-one(3101)  app-two(3102)     online-api(3910) → DummyJSON
 ```
 
 - **gateway** — Node سرور بدون هیچ dependency؛ با `prefix` مسیر را می‌خواند و به سرویسِ درست می‌فرستد. هم HTTP هم WebSocket (برای HMR در dev).
 - **auth-zone** — اپ Next.js مستقلِ تیم احراز هویت؛ صفحهٔ **لاگین مرکزی** را در ریشه سرو می‌کند (`/login`). در هیچ اپِ محصول فولدِری به اسم `login` وجود ندارد.
 - **app-one / app-two** — دو محصول مستقل (Next App Router + TypeScript)، هرکدام `basePath`/`assetPrefix`/پورت/ریپوی جدا.
 - **shared** — بیس: `@mz/core` (HTTP client با گارد ۴۰۱ + `createInstance` + `bus` + `login`/`logout`) و `@mz/ui-shared` (`AppFrame`, `UserMenu`, `MzLogin`, `MzProvider`, هوک‌ها).
-- **mock-api** — بک‌اند دمو (سشن، `/v1/me`, `/v1/notebooks`, لاگوت، SSE).
-- **mock-services** — شبیه‌ساز مایکروسرویس‌های شرکت (`/task-manager`, `/messenger`, `/billing`, `/object-manager`).
+- **online-api** — آداپتورِ بک‌اندِ ناوابسته (بدون dependency): به **API عمومی DummyJSON** وصل است، کوکیِ سشنِ HttpOnly را مدیریت می‌کند (`/v1/me`, `/v1/notebooks`, لاگین/لاگوت). هیچ داده/سرویس محلی ندارد — همه‌چیز از اینترنت واقعی می‌آید.
+- **mock-services (حذف شد)** — در این مسیر (`feat/online-backend`) شبیه‌ساز مایکروسرویس‌های محلی حذف شد؛ سرویس‌ها همان‌قرارداد قبلی را از DummyJSON می‌گیرند (`/task-manager` → todos، `/messenger` → comments، `/billing` → carts، `/object-manager` → products).
 
 **English:**
 
@@ -51,15 +51,15 @@
     │               │              │                       │
  /login          /app-one       /app-two               /api/v1/*, /task-manager, ...
     │               │              │                       │
- auth-zone(3103) app-one(3101)  app-two(3102)     mock-api(3300), mock-services(3900)
+ auth-zone(3103) app-one(3101)  app-two(3102)     online-api(3910) → DummyJSON
 ```
 
 - **gateway** — a Node server with no dependencies; matches the path by `prefix` and forwards to the right app/service. Handles both HTTP and WebSocket (for HMR in dev).
 - **auth-zone** — an independent Next.js app (the "auth team"); serves the **central login page** at its root (`/login`). No product app has a `login` folder.
 - **app-one / app-two** — two independent products (Next App Router + TypeScript), each with its own `basePath`/`assetPrefix`/port/repo.
 - **shared** — the base: `@mz/core` (HTTP client with central 401 guard + `createInstance` + `bus` + `login`/`logout`) and `@mz/ui-shared` (`AppFrame`, `UserMenu`, `MzLogin`, `MzProvider`, hooks).
-- **mock-api** — demo backend (sessions, `/v1/me`, `/v1/notebooks`, logout, SSE).
-- **mock-services** — simulates the company's microservices (`/task-manager`, `/messenger`, `/billing`, `/object-manager`).
+- **online-api** — a zero-dependency backend adapter (`online-api`): talks to the **public DummyJSON API**, manages the HttpOnly session cookie (`/v1/me`, `/v1/notebooks`, login/logout). No local data/services — everything comes from the real internet.
+- **mock-services (removed)** — on this path (`feat/online-backend`) the local microservice simulator was removed; the services get the same contract from DummyJSON (`/task-manager` → todos, `/messenger` → comments, `/billing` → carts, `/object-manager` → products).
 
 ---
 
@@ -73,8 +73,7 @@
 | `platform/auth-zone` | اپ/تیمِ احراز هویت واقعی (لاگین مرکزی) |
 | app-one, app-two | تیم‌های محصول جدا؛ هرکدام ریپو + CI/CD جدا |
 | `shared` با `file:../shared` | پکیج‌های `@mz/*` روی رجیستری داخلی (verdaccio/npm-registry) |
-| `mock-api` | سرویس احراز هویت واقعی |
-| `mock-services` | مایکروسرویس‌های واقعی (تسک‌منیجر، پیام‌رسان، …) |
+| `online-api` → DummyJSON | سرویس احراز هویت + داده‌ی واقعی (auth + resources) |
 | `createInstance({microAddress})` | همان `createInstance` تیم‌های شرکت (آدرس از env + پروکسی مرکزی) |
 | `node mz.mjs up / deploy app-x` | CI/CD جدا برای هر اپ |
 | کوکی `Path=/` + گارد ۴۰۱ → `/login?next=` | ورود واحد + بازگشت به صفحهٔ قبلی |
@@ -87,8 +86,7 @@
 | `platform/auth-zone` | real auth team/app (central login) |
 | app-one, app-two | separate product teams; each with its own repo + CI/CD |
 | `shared` via `file:../shared` | `@mz/*` packages on the internal registry (verdaccio/npm-registry) |
-| `mock-api` | real auth service |
-| `mock-services` | real microservices (task-manager, messenger, …) |
+| `online-api` → DummyJSON | real auth + data service (auth & resources) |
 | `createInstance({microAddress})` | the very `createInstance` teams use (address from env + central proxy) |
 | `node mz.mjs up / deploy app-x` | separate deploy pipeline per app |
 | cookie `Path=/` + 401 guard → `/login?next=` | single sign-in + return to previous page |
@@ -102,14 +100,13 @@
 **English — Requirements:** Node ≥ 20, npm. (The whole demo runs locally; **no Docker**.)
 
 ```bash
-# از ریشه‌ی mz-lab — نصب وابستگی‌های هر بسته مستقل
+# از ریشه‌ی mz-lab — نصب وابستگی‌های هر بسته‌ی مستقل
+# نکته: platform/online-api و platform/gateway صفر وابستگی‌اند (بدون npm install)؛
+# platform/ (خودِ پلتفرم) پوشه‌ی container است و package.json ندارد.
 cd app-one          && npm install && cd ..
 cd app-two          && npm install && cd ..
 cd shared/core      && npm install && cd ../..
 cd shared/ui-shared && npm install && cd ../..
-cd platform/mock-api      && npm install && cd ../..
-cd platform/mock-services && npm install && cd ../..
-cd platform/gateway       && npm install && cd ../..
 cd platform/auth-zone     && npm install && cd ../..
 ```
 
@@ -147,7 +144,7 @@ SERVICE_URL=http://localhost:8000/api/v1
 
 ```bash
 cd platform
-node mz.mjs up            # build هر سرویس Next + راه‌اندازی همه (mock, services, gateway, auth-zone, app-one, app-two)
+node mz.mjs up            # build هر سرویس Next + راه‌اندازی همه (online, gateway, auth-zone, app-one, app-two)
 node mz.mjs up --no-build # اگر قبلاً build شده؛ فقط start
 ```
 
@@ -163,11 +160,8 @@ node mz.mjs up --no-build # اگر قبلاً build شده؛ فقط start
 **فارسی — دستور جداگانه (برای نشان دادن هر سرویس):**
 
 ```bash
-# ۱) mock-api (بک‌اند دمو) — پورت 3300
-cd platform/mock-api && npm start
-
-# ۲) mock-services (مایکروسرویس‌ها) — پورت 3900
-cd platform/mock-services && node server.js
+# ۱) online-api (آداپتور به DummyJSON) — پورت 3910
+cd platform/online-api && node server.js
 
 # ۳) gateway (دروازه) — پورت 8000
 cd platform/gateway && node gateway.js
@@ -188,7 +182,7 @@ cd app-two && npx next start -p 3102                    # (بعد از build)
 
 ```bash
 cd platform
-node mz.mjs up            # builds each Next service + starts everything (mock, services, gateway, auth-zone, app-one, app-two)
+node mz.mjs up            # builds each Next service + starts everything (online, gateway, auth-zone, app-one, app-two)
 node mz.mjs up --no-build # skip build if already built; just start
 ```
 
@@ -204,11 +198,8 @@ In the same terminal (`mz.mjs` acts as a supervisor):
 **English — Individually (to show each service):**
 
 ```bash
-# 1) mock-api (demo backend) — port 3300
-cd platform/mock-api && npm start
-
-# 2) mock-services (microservices) — port 3900
-cd platform/mock-services && node server.js
+# 1) online-api (DummyJSON adapter) — port 3910
+cd platform/online-api && node server.js
 
 # 3) gateway (the proxy) — port 8000
 cd platform/gateway && node gateway.js
@@ -281,10 +272,10 @@ cd platform/auth-zone && npm run build
 
   It's a plain Node server: it reads the `PORT` env (default 3000) and serves on that port. Since the app has `basePath=/app-one`, it responds correctly when reached at `http://localhost:8000/app-one` behind the gateway.
 
-**فارسی — روی mock-api/gateway وم mock-services:**
-آن‌ها Next نیستند؛ صرفاً `node server.js` هستند (Express برای mock-api، http خالص برای gateway و mock-services). هیچ build جدا ندارند؛ مستقیم اجرا می‌شوند.
-**English — mock-api, gateway, mock-services:**
-They are not Next apps; each is just `node server.js` (Express for mock-api, plain http for gateway and mock-services). No separate build — they run directly.
+**فارسی — online-api و gateway:**
+آن‌ها Next نیستند؛ هر کدام صرفاً `node server.js` است (هر دو http خالصِ بدون وابستگی). هیچ build جدا ندارند؛ مستقیم اجرا می‌شوند.
+**English — online-api and gateway:**
+They are not Next apps; each is just `node server.js` (both dependency-free plain http). No separate build — they run directly.
 
 ---
 
@@ -349,7 +340,7 @@ npx next start -p 3102
 | **توسعه‌دهندهٔ app-one/app-two** | فقط ریپو/پوشهٔ اپ خودش؛ کدِ auth **صفر** (لاگین/لاگوت/گارد ۴۰۱ همه در بیس/پلتفرم). نصب `@mz/core` + `@mz/ui-shared`. | تیم محصول |
 | **تیم اشتراکی (shared)** | ریپوی `shared`؛ پابلیشِ نسخه‌دار روی رجیستری؛ مسئول `AppFrame`, `UserMenu`, `MzLogin`, هوک‌ها, `createInstance`, گارد ۴۰۱. | تیم فرانت‌اندِ بیس |
 | **تیم احراز هویت (auth-zone)** | ریپو/پوشهٔ `platform/auth-zone`؛ صفحهٔ لاگین مرکزی. بدون دسترسی به کد اپ‌ها. | تیم auth |
-| **تیم زیرساخت (platform)** | `gateway`, `mock-*`, `mz.mjs`؛ مسئول اینگرس، کوکی، مسیرها، سوپروایزر. | تیم زیرساخت / تیم‌لید |
+| **تیم زیرساخت (platform)** | `gateway`, `online-api`, `mz.mjs`؛ مسئول اینگرس، کوکی، مسیرها، سوپروایزر. | تیم زیرساخت / تیم‌لید |
 | **کاربر نهایی** | فقط `http://localhost:8000/*`؛ نمی‌داند که چند اپ پشت آن است. | — |
 
 سطح به معنی **استقلال دیپلوی**: هر ریپو CI/CD خودش را دارد؛ یک تیم نمی‌تواند و نباید کدِ دیگری را بشکند.
@@ -361,7 +352,7 @@ npx next start -p 3102
 | **app-one/app-two dev** | only its app repo/folder; **zero** auth code (login/logout/401 guard all live in the base/platform). Installs `@mz/core` + `@mz/ui-shared`. | product team |
 | **Shared team** | the `shared` repo; publishes versioned packages to the registry; owns `AppFrame`, `UserMenu`, `MzLogin`, hooks, `createInstance`, 401 guard. | base frontend team |
 | **Auth team (auth-zone)** | the `platform/auth-zone` repo/folder; the central login page. No access to app code. | auth team |
-| **Platform/infra team** | `gateway`, `mock-*`, `mz.mjs`; owns ingress, cookie, routes, supervisor. | infra / team lead |
+| **Platform/infra team** | `gateway`, `online-api`, `mz.mjs`; owns ingress, cookie, routes, supervisor. | infra / team lead |
 | **End user** | only `http://localhost:8000/*`; does not know how many apps sit behind it. | — |
 
 *Access* here means *deployment independence*: each repo has its own CI/CD; one team cannot and should not break another's code.
@@ -375,14 +366,14 @@ npx next start -p 3102
 1. `http://localhost:8000/app-one` را باز کن → بدون سشن، `GET /api/v1/me` با ۴۰۱ جواب می‌دهد → گارد مرکزیِ `@mz/core` تو را به `http://localhost:8000/login?next=/app-one/` می‌فرستد.
 2. فرم (`MzLogin` در auth-zone) → `POST /api/v1/auth/login` → سشن ساخته و کوکی `sessionId` (HttpOnly, SameSite=Lax, `Path=/`) ست می‌شود → بعداً به `next` (یا خانه) برمی‌گردی.
 3. حالا `app-one` و `app-two` نام کاربر را از `/v1/me` (هوک `useSession` → react-query) نشان می‌دهند. روی «خروج» → `logout()` → `POST /v1/auth/logout` + پاک‌کردن کوکی → به `/login` (با `next`).
-4. (اختیاری تست ۴۰۱) `POST /api/v1/_debug/revoke` سشن را باطل می‌کند؛ درخواست بعدی ۴۰۱ و دوباره به لاگین.
+4. (اختیاری تست ۴۰۱) کوکی `sessionId` را در DevTools پاک کن (online-api هیچ endpoint باطل‌سازی ندارد) → درخواست بعدی ۴۰۱ و گاردِ مرکزی تو را دوباره به لاگین می‌فرستد.
 
 **English — in the browser:**
 
 1. Open `http://localhost:8000/app-one` → no session, `GET /api/v1/me` returns 401 → the central `@mz/core` guard redirects you to `http://localhost:8000/login?next=/app-one/`.
 2. The form (`MzLogin` in auth-zone) → `POST /api/v1/auth/login` → creates a session and sets the `sessionId` cookie (HttpOnly, SameSite=Lax, `Path=/`) → redirects to `next` (or home).
 3. Now `app-one` and `app-two` show the username from `/v1/me` (hook `useSession` → react-query). Click **«خروج / Logout»** → `logout()` → `POST /v1/auth/logout` + clears the cookie → back to `/login` (with `next`).
-4. (Optional 401 test) `POST /api/v1/_debug/revoke` invalidates the session; the next request returns 401 and the guard sends you to login again.
+4. (Optional 401 test) clear the `sessionId` cookie in DevTools (online-api has no revoke endpoint) → the next request returns 401 and the central guard sends you to login again.
 
 ---
 
@@ -418,4 +409,4 @@ npx next start -p 3102
 
 ---
 
-*سند برای ارائه — آخرین به‌روزرسانی: ۲۰ آذر ۱۴۰۴ (Dec 2026).*
+*سند برای ارائه — آخرین به‌روزرسانی: ۲۸ آذر ۱۴۰۵ (Dec 2026).*

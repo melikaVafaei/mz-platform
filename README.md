@@ -57,13 +57,13 @@
 
 ```bash
 # بار اول (نصبِ وابستگی‌ها) — از ریشه‌ی mz-lab
+# نکته: platform/online-api صفر وابستگی است (بدون npm install)؛
+# platform/ (خودش) پوشه‌ی container است و package.json ندارد.
 cd app-one && npm install && cd ..
 cd app-two && npm install && cd ..
 cd shared/core && npm install && cd ../..
 cd shared/ui-shared && npm install && cd ../..
-cd platform && npm install && cd ..
 cd platform/auth-zone && npm install && cd ../..
-cd platform/online-api && npm install && cd ../..   # صفر وابستگی؛ بدون نیاز به نصب
 
 # بالا آوردنِ کل پروژه (build + startِ همه)
 cd platform
