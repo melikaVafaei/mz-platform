@@ -1,10 +1,10 @@
 # ============================================================
-#  gateway (Traefik) + mock-api — شبکه‌ی edge
+#  edge network: gateway (Traefik) + online-api + zones
 #
-#  - پورت‌ها فقط روی 127.0.0.1 باز می‌شوند.
-#  - برای SSE هیچ middleware بافر (buffering) نداریم؛ بافر را خود
-#    mock-api با flushHeaders کنترل می‌کند.
-#  - تنها middleware: compress که text/event-stream را فشرده نمی‌کند.
+#  - Ports only open on 127.0.0.1.
+#  - Backend is online-api: a zero-dependency adapter that talks to
+#    the public DummyJSON API and keeps the app-layer contracts
+#    (HttpOnly sessionId cookie, /v1/me -> { username }, notebooks, services).
 # ============================================================
 
 name: mz-edge
@@ -15,84 +15,63 @@ networks:
 
 services:
   # ---------- gateway ----------
-  # چرا v3.7 نه v3.3؟
-  #   دیمن داکرِ این سیستم API جدیدی دارد (Engine 29: Min 1.40). ترافیک v3.3
-  #   پیش‌فرض به docker API نسخه‌ی 1.24 متصل می‌شود که دیمن 400 می‌دهد.
-  #   ترافیک ≥v3.5 از docker-client جدیدتر استفاده می‌کند که مذاکره‌ی خودکار
-  #   با دیمن انجام می‌دهد و با این سیستم درست بالا می‌آید.
-  #   (روی سرور لینوکسی معمولی همین نکته برقرار است؛ فلگ apiVersion هم
-  #    از v2 حذف شده و راهِ تمیز همین ارتقاست.)
   traefik:
     image: traefik:v3.7
     container_name: mz-traefik
     command:
       - "--providers.docker=true"
-      - "--providers.docker.exposedbydefault=false" # فقط سرویس‌هایی که label دارند
+      - "--providers.docker.exposedbydefault=false"
       - "--providers.docker.network=edge"
-      - "--api.insecure=true"  # داشبورد فقط از host توی localhost
+      - "--api.insecure=true"
       - "--api.dashboard=true"
       - "--entrypoints.web.address=:80"
       - "--log.level=INFO"
     ports:
-      - "127.0.0.1:80:80"      # دروازه‌ی HTTP فقط روی localhost
-      - "127.0.0.1:8080:8080"  # داشبورد فقط روی localhost
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:8080:8080"
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
     networks:
       - edge
     depends_on:
-      - mock-api
+      - online-api
 
-  # ---------- mock backend ----------
-  mock-api:
+  # ---------- backend adapter (empty deps, proxies to DummyJSON) ----------
+  online-api:
     build:
-      context: ./mock-api
-    container_name: mz-mock-api
+      context: ./online-api
+    container_name: mz-online-api
     networks:
       - edge
-    # پورت publish نمی‌کنیم — فقط از طریق Traefik در داخل شبکه دیده می‌شود
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.mock.rule=Host(`localhost`) && PathPrefix(`/api`)"
-      - "traefik.http.routers.mock.entrypoints=web"
-      - "traefik.http.routers.mock.priority=10"
-      # middlewareها: همیشه اول مسیر /api حذف شود چون mock با /v1 سرویس‌دهی می‌کند
-      - "traefik.http.routers.mock.middlewares=mz-strip@docker,mz-compress@docker"
-      - "traefik.http.services.mock.loadbalancer.server.port=3000"
-      # ======= تعریف middleware =======
-      # stripPrefix: /api را از مسیر ورودی حذف کن (پس /api/v1/me → /v1/me)
+      - "traefik.http.routers.online.rule=Host(`localhost`) && (PathPrefix(`/api`) || PathPrefix(`/task-manager`) || PathPrefix(`/messenger`) || PathPrefix(`/billing`) || PathPrefix(`/object-manager`))"
+      - "traefik.http.routers.online.entrypoints=web"
+      - "traefik.http.routers.online.priority=10"
+      - "traefik.http.routers.online.middlewares=mz-strip@docker"
+      - "traefik.http.services.online.loadbalancer.server.port=3910"
       - "traefik.http.middlewares.mz-strip.stripprefix.prefixes=/api"
-      # compress که text/event-stream را فشرده نمی‌کند
-      - "traefik.http.middlewares.mz-compress.compress.excludedcontenttypes=text/event-stream"
 
   # ---------- zone: app-one ----------
-  # یک اپ مستقل (Multi-Zones) که پشتِ دروازه روی PathPrefix(/app-one) می‌نشیند.
-  # وابسته به mock-backend نیست؛ هر اپ تنها با خروجی standalone اش اجرا می‌شود.
   app-one:
     build:
-      # کنتکست = ریشه‌ی mz-lab، تا shared (وابستههای file:) در build دیده شود
       context: ..
       dockerfile: app-one/Dockerfile
     container_name: mz-app-one
     networks:
       - edge
-    # رادارِ پورت publish نداریم — فقط از داخل شبکه از طریق Traefik دیده می‌شود
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.app-one.rule=Host(`localhost`) && PathPrefix(`/app-one`)"
       - "traefik.http.routers.app-one.entrypoints=web"
       - "traefik.http.routers.app-one.priority=20"
-      # هیچ stripping نه — خودِ Next.js basePath=/app-one دارد
       - "traefik.http.services.app-one.loadbalancer.server.port=3000"
     depends_on:
-      - mock-api
+      - online-api
 
   # ---------- zone: app-two ----------
-  # محصول ۲ — همان الگو، فقط نامِ سرویس/مسیر/کنتینر فرق دارد.
-  # مستقل از app-one؛ بهروزرسانیِ یکی به دیگری بیاثر است.
   app-two:
     build:
-      # کنتکست = ریشه‌ی mz-lab، تا shared (وابستههای file:) در build دیده شود
       context: ..
       dockerfile: app-two/Dockerfile
     container_name: mz-app-two
@@ -105,4 +84,4 @@ services:
       - "traefik.http.routers.app-two.priority=20"
       - "traefik.http.services.app-two.loadbalancer.server.port=3000"
     depends_on:
-      - mock-api
+      - online-api

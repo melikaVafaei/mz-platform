@@ -10,6 +10,7 @@
 //   restart app-one    <- restart without rebuilding
 //   quit               <- close everything
 import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -20,9 +21,8 @@ const win = process.platform === "win32";
 
 // ---------- service list (ports here and in gateway.config.json must match) ----------
 const services = {
-  mock:      { cwd: "platform/mock-api",     start: "node server.js", env: { PORT: process.env.MOCK_PORT || "3300" } },
-  services:  { cwd: "platform/mock-services", start: "node server.js", env: { PORT: process.env.SERVICES_PORT || "3900" } },
-  gateway:   { cwd: "platform/gateway",      start: "node gateway.js" },
+  online:     { cwd: "platform/online-api", start: "node server.js", env: { PORT: process.env.ONLINE_API_PORT || "3910" } },
+  gateway:    { cwd: "platform/gateway",    start: "node gateway.js" },
   // The standalone server (node .next/standalone/server.js) is a "headless" Next.js runtime:
   // it does NOT load .env.* files by itself, so runtime env vars must reach it via the process.
   // NEXT_PUBLIC_* (browser) is inlined at build time; SERVICE_URL (server-side) is injected here.
@@ -76,7 +76,17 @@ function build(name) {
     console.log(`[mz] build ${name} ...`);
     const p = spawn(services[name].build, opts(name));
     pipeLogs(name, p);
-    p.on("exit", (code) => resolve(code));
+    p.on("exit", (code) => {
+      // The standalone server does not pick up .next/static or public by itself —
+      // copy them out of the build so pages served by it get their JS/CSS.
+      if (code === 0 && services[name].start.includes("standalone")) {
+        const base = path.join(root, services[name].cwd, ".next");
+        fs.cpSync(path.join(base, "static"), path.join(base, "standalone", ".next", "static"), { recursive: true });
+        const pub = path.join(root, services[name].cwd, "public");
+        if (fs.existsSync(pub)) fs.cpSync(pub, path.join(base, "standalone", "public"), { recursive: true });
+      }
+      resolve(code);
+    });
   });
 }
 

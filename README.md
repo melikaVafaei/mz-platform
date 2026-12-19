@@ -19,11 +19,10 @@
 - **platform** — زیرساخت:
   - `gateway` — دروازهٔ مرکزی بدون وابستگی (اینجا جای **Traefik** را می‌گیرد).
   - `auth-zone` — اپِ Next.js جدای تیم احراز هویت (پورت 3103)؛ صفحهٔ **لاگین مرکزی** را در ریشه سرو می‌کند (`/login`).
-  - `mock-api` — بک‌اندِ دمو: لاگین/سشن، `/v1/me`, `/v1/notebooks`, لوگ‌اوتِ مرکزی، SSE.
-  - `mock-services` — شبیه‌ساز چند مایکروسرویس (`/task-manager`, `/messenger`, `/billing`, `/object-manager`).
+  - `online-api` — آداپتورِ بک‌اند (صفر وابستگی): به **API عمومی DummyJSON** وصل است، کوکیِ سشن `HttpOnly` را مدیریت می‌کند و پاسخ‌ها را به همان قرارداد اپ‌ها شکل می‌دهد (`/v1/me`, `/v1/notebooks`, سرویس‌های `createInstance`). جایگزینِ `mock-api` + `mock-services` — هیچ داده/سرویس محلی ندارد؛ همه‌چیز از اینترنت واقعی می‌آید.
   - `mz.mjs` — «یک ترمینال برای کل پروژه» (build، up، deploy فقط یک اپ، status، quit).
 
-> In real deployment this maps to: generic ingress (Traefik/nginx or the company's LB) → each app deployed independently → shared packages published to an internal registry → real auth service instead of mock-api.
+> In real deployment this maps to: generic ingress (Traefik/nginx or the company's LB) → each app deployed independently → shared packages published to an internal registry → real backend (here: online-api proxies the public DummyJSON instead of a local mock).
 
 ---
 
@@ -39,7 +38,8 @@
     │               │              │                       │
  /login          /app-one       /app-two               /api/v1/* , /task-manager , ...
     │               │              │                       │
- auth-zone(3103) app-one(3101)  app-two(3102)     mock-api(3300) , mock-services(3900)
+ auth-zone(3103) app-one(3101)  app-two(3102)          online-api(3910)
+                                                          │  → DummyJSON (اینترنت)
 ```
 
 - احراز هویت **یک‌جا در بیس/پلتفرم** است و در **هیچ اپ‌ای وجود ندارد**: لاگین در `/login` (توسط `auth-zone` در پلتفرم سرو می‌شود؛ گیتوی آن را در ریشه هاست می‌کند)، کوکی `Path=/` → یک بار ورود، همهٔ زون‌ها.
@@ -63,8 +63,7 @@ cd shared/core && npm install && cd ../..
 cd shared/ui-shared && npm install && cd ../..
 cd platform && npm install && cd ..
 cd platform/auth-zone && npm install && cd ../..
-cd platform/mock-api && npm install && cd ../..
-cd platform/mock-services && npm install && cd ../..
+cd platform/online-api && npm install && cd ../..   # صفر وابستگی؛ بدون نیاز به نصب
 
 # بالا آوردنِ کل پروژه (build + startِ همه)
 cd platform
@@ -108,7 +107,7 @@ node mz.mjs deploy app-two     # build + replace فقط app-two
 ```bash
 cd app-two
 npm run build
-npx next start -p 3102
+node .next/standalone/server.js    # PORT=3102 HOSTNAME=0.0.0.0 (یا از mz.mjs)
 ```
 
 > نکته: نسخهٔ قبلی app-two تا پایان build سرویس می‌دهد (بدون وقفه)؛ بعد swap می‌شود. سایر سرویس‌ها دست نمی‌خورند.
@@ -123,19 +122,19 @@ npx next start -p 3102
 # بدون سشن:
 curl -i http://localhost:8000/api/v1/me                  # → 401
 
-# سشن بساز (به هر نام‌کاربری؛ مثلاً ملیکا):
+# سشن بساز — بک‌اندِ واقعی DummyJSON (کاربر تست‌شده: emilys / emilyspass):
 curl -c /tmp/c.txt -X POST http://localhost:8000/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  --data-binary '{"username":"ملیکا","password":"123"}'
+  --data-binary '{"username":"emilys","password":"emilyspass"}'
 
-# با همان کوکی:
-curl -b /tmp/c.txt http://localhost:8000/api/v1/me            # → {"username":"ملیکا"}
-curl -b /tmp/c.txt http://localhost:8000/api/v1/notebooks     # → لیست یادداشت‌ها
-curl -b /tmp/c.txt http://localhost:8000/task-manager         # → JSON سرویس
-curl -b /tmp/c.txt http://localhost:8000/messenger            # → JSON سرویس
+# با همان کوکی (داده واقعی از اینترنت):
+curl -b /tmp/c.txt http://localhost:8000/api/v1/me            # → {"username":"emilys", ...}
+curl -b /tmp/c.txt http://localhost:8000/api/v1/notebooks     # → یادداشت‌ها (وظایف واقعی DummyJSON)
+curl -b /tmp/c.txt http://localhost:8000/task-manager         # → {service, items} از /todos
+curl -b /tmp/c.txt http://localhost:8000/messenger            # → {service, items} از /comments
 
-# باطل کردن سشن → حالا ۴۰۱ (و گارد به /login?next= می‌فرستد):
-curl -b /tmp/c.txt -X POST http://localhost:8000/api/v1/_debug/revoke
+# Outside → باطل کردن سشن (لوگ‌اوت) → حالا ۴۰۱:
+curl -b /tmp/c.txt -X POST http://localhost:8000/api/v1/auth/logout
 curl -b /tmp/c.txt http://localhost:8000/api/v1/me            # → 401
 ```
 
@@ -170,8 +169,7 @@ mz-lab/
 │   ├── gateway/gateway.js + gateway.config.json
 │   ├── auth-zone/             ← اپ Next.js جدای تیم auth؛ /login را می‌سازد
 │   │   └── app/page.tsx       ← <MzLogin> (لاگین مرکزی، از ui-shared)
-│   ├── mock-api/server.js     ← بک‌اند دمو (لاگین/سشن/داده/SSE)
-│   └── mock-services/server.js← شبیه‌ساز مایکروسرویس‌ها
+│   └── online-api/server.js   ← آداپتور به DummyJSON (کوکی سشن + مپ پاسخ‌ها)
 ├── shared/
 │   ├── core/                  ← @mz/core: کلاینت + ۴۰۱ + createInstance + bus + login/logout
 │   └── ui-shared/             ← @mz/ui-shared: AppFrame/UserMenu/MzLogin/hooks/MzProvider
@@ -193,8 +191,7 @@ mz-lab/
 | app-one, app-two (ریپوهای مستقل) | تیم‌های محصول جدا، ریپو + CI/CD جدا |
 | `platform/auth-zone` | اپ/تیم احراز هویتِ مستقل (لاگین مرکزی) |
 | `shared` با `file:../shared` | پکیج‌های `@mz/*` روی رجیستری داخلی (تسبیح/verdaccio) |
-| `mock-api` | سرویس احراز هویتِ واقعی |
-| `mock-services` | مایکروسرویس‌های واقعی (تسک‌منیجر، پیام‌رسان، …) |
+| `online-api` → DummyJSON | سرویس‌های بک‌اندِ واقعی (auth + داده) — اینجا با API عمومی واقعی شبیه‌سازی شده است |
 | `createInstance({microAddress})` | همان `createInstance` تیم‌های شرکت (آدرس‌ها از env + پروکسی) |
 | `node mz.mjs up/deploy app-x` | pipeline دیپلوی جدا برای هر اپ |
 | کوکی `Path=/` + گارد ۴۰۱ → `/login?next=` | ورود واحد + بازگشت به صفحهٔ قبلی |
